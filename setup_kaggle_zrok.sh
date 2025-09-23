@@ -7,19 +7,23 @@ if [ "$#" -ne 1 ]; then
     exit 1
 fi
 
-AUTH_KEYS_URL=$1
+AUTH_KEYS_STRING=$1
 
 setup_ssh_directory() {
     echo "Setting up SSH directory in user's home..."
     # If running as root, $HOME/.ssh becomes /root/.ssh
     local ssh_dir_path="$HOME/.ssh"
-    mkdir -p "$ssh_dir_path"
-    if wget -qO "$ssh_dir_path/authorized_keys" "$AUTH_KEYS_URL"; then
-        chmod 700 "$ssh_dir_path"
-        chmod 600 "$ssh_dir_path/authorized_keys"
-        echo "SSH directory and authorized_keys set up in $ssh_dir_path"
+
+    if [ -n "$AUTH_KEYS_STRING" ]; then
+        echo "Creating SSH directory at $ssh_dir_path"
+        mkdir -p $ssh_dir_path
+        echo "Setting up authorized_keys with provided public key..."
+        touch $ssh_dir_path/authorized_keys
+        echo "$AUTH_KEYS_STRING" > $ssh_dir_path/authorized_keys
+        chmod 700 $ssh_dir_path
+        chmod 600 $ssh_dir_path/authorized_keys
     else
-        echo "Failed to download authorized keys from $AUTH_KEYS_URL to $ssh_dir_path/authorized_keys."
+        echo "No SSH public key provided. Please set AUTH_KEYS_STRING."
         exit 1
     fi
 }
@@ -112,8 +116,8 @@ EOT
 
 install_packages() {
     echo "Installing openssh-server..."
-    sudo apt-get update
-    sudo apt-get install -y openssh-server
+    apt-get update
+    apt-get install -y openssh-server
 }
 
 install_zrok() {
