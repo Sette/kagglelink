@@ -116,24 +116,60 @@ EOT
 
 install_packages() {
     echo "Installing openssh-server..."
-    apt-get update
-    apt-get install -y openssh-server
+    export DEBIAN_FRONTEND=noninteractive
+    # Kaggle images ship third-party apt sources (e.g. r2u) that can warn or fail on
+    # `update`; that must not stop the setup, only the install of what we need.
+    apt-get update || echo "Warning: apt-get update reported problems, trying to install anyway."
+    if ! command -v sshd &>/dev/null && [ ! -x /usr/sbin/sshd ]; then
+        apt-get install -y --no-install-recommends openssh-server curl ca-certificates
+    else
+        echo "openssh-server already installed."
+    fi
 }
 
-install_zrok() {
-    echo "Downloading latest zrok release"
-    curl -s https://api.github.com/repos/openziti/zrok/releases/latest |
-        grep "browser_download_url.*linux_amd64.tar.gz" |
-        cut -d : -f 2,3 |
-        tr -d \" |
-        wget -qi -
+# zrok client version. Pinned on purpose: "latest" moved to zrok v2, whose release
+# tarball ships a `zrok2` binary (not `zrok`) and a different service, so the old
+# `grep linux_amd64` + `tar -C /usr/local/bin` flow left no `zrok` and the setup
+# died at "zrok version". The v1 client matches tokens from https://api-v1.zrok.io
+# and a local `zrok` 1.x. Override with ZROK_VERSION=x.y.z if needed.
+ZROK_VERSION="${ZROK_VERSION:-1.1.13}"
 
-    echo "Extracting Zrok"
-    if ! tar -xzf zrok_*_linux_amd64.tar.gz -C /usr/local/bin/; then
-        echo "ERROR: Failed to extract Zrok"
+install_zrok() {
+    local arch
+    case "$(uname -m)" in
+        x86_64 | amd64) arch="amd64" ;;
+        aarch64 | arm64) arch="arm64" ;;
+        armv7l) arch="armv7" ;;
+        *) echo "ERROR: unsupported architecture $(uname -m)"; exit 1 ;;
+    esac
+
+    local tarball="zrok_${ZROK_VERSION}_linux_${arch}.tar.gz"
+    local url="https://github.com/openziti/zrok/releases/download/v${ZROK_VERSION}/${tarball}"
+    local tmp
+    tmp=$(mktemp -d)
+
+    echo "Downloading zrok ${ZROK_VERSION} (${arch})"
+    if ! curl -fsSL --retry 3 --retry-delay 2 -o "$tmp/$tarball" "$url"; then
+        echo "ERROR: could not download $url"
         exit 1
     fi
-    rm zrok_*_linux_amd64.tar.gz
+
+    echo "Extracting zrok"
+    if ! tar -xzf "$tmp/$tarball" -C "$tmp"; then
+        echo "ERROR: Failed to extract zrok"
+        exit 1
+    fi
+
+    # v1 ships `zrok`; v2 ships `zrok2`. Install whichever exists under the name `zrok`.
+    local bin
+    bin=$(find "$tmp" -maxdepth 2 -type f \( -name zrok -o -name zrok2 \) | head -n 1)
+    if [ -z "$bin" ]; then
+        echo "ERROR: no zrok binary in $tarball"
+        ls -R "$tmp"
+        exit 1
+    fi
+    install -m 0755 "$bin" /usr/local/bin/zrok
+    rm -rf "$tmp"
 
     # check if zrok is installed correctly
     if ! zrok version &>/dev/null; then

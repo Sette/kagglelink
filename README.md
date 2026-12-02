@@ -47,6 +47,13 @@ ssh-keygen -t rsa -b 4096 -C "kaggle_remote_ssh" -f ~/.ssh/id_ed25519
 
 Create your zrok account, if you haven't already, go [here](https://myzrok.io/billing) and change your plan to Starter plan, and then create a new token. Finally visit [https://api-v1.zrok.io](https://api-v1.zrok.io/), you should setup and get your token there
 
+> [!NOTE]
+>
+> The setup installs the zrok **v1** client (default `1.1.13`), the same major version as `zrok-bin` on the
+> local machine and the one that works with tokens from `api-v1.zrok.io`. The `latest` release is now zrok v2
+> (its tarball ships `zrok2`, not `zrok`), which broke the install. To try another version, set
+> `ZROK_VERSION=x.y.z` before running `setup.sh`.
+
 ## Client Setup
 
 After completing the Kaggle setup, you'll receive a token. Follow these steps on your local machine:
