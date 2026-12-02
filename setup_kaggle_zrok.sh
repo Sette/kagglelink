@@ -201,8 +201,22 @@ setup_install_extensions_command() {
 }
 
 start_ssh_service() {
-    service ssh start
-    echo "SSH service should be running."
+    mkdir -p /var/run/sshd
+    # Kaggle images can ship sshd without host keys (or apt skipped the postinst that
+    # creates them): sshd then exits with "no hostkeys available". -A only creates the
+    # missing ones.
+    ssh-keygen -A
+    if ! /usr/sbin/sshd -t; then
+        echo "ERROR: sshd_config is invalid, see the message above."
+        exit 1
+    fi
+    service ssh restart || /usr/sbin/sshd
+    sleep 1
+    if ! (ss -ltn 2>/dev/null | grep -q ':22 ') && ! pgrep -x sshd >/dev/null; then
+        echo "ERROR: sshd is not running."
+        exit 1
+    fi
+    echo "SSH service is running."
 }
 
 (
