@@ -6,7 +6,11 @@ A streamlined solution for accessing Kaggle computational resources via SSH and 
 
 kagglelink allows you to ssh into Kaggle and leverage those kaggle resources, or you can run kaggles notebook remotely using VSCode, with more coding support, and better development environment
 
-![Image](https://github.com/user-attachments/assets/db4454ff-5545-4094-adeb-47b74ab0c33a)
+```mermaid
+flowchart LR
+    A["Your machine<br/>ssh / VS Code"] -->|"zrok access private<br/>127.0.0.1:9191"| Z(("zrok<br/>tunnel"))
+    Z -->|"zrok share private<br/>TCP :22"| K["Kaggle session<br/>sshd + GPU"]
+```
 
 ## Requirements
 
