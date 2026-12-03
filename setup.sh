@@ -93,4 +93,4 @@ fi
 echo "✅ Setup complete!"
 echo "✅ You should now be able to connect to your Kaggle instance via SSH."
 echo "✅ If you see a URL above, use that to connect from your local machine."
-echo "✅ For more information, visit: https://github.com/bhdai/kagglelink"
+echo "✅ For more information, visit: https://github.com/sette/kagglelink"
