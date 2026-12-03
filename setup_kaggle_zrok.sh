@@ -22,6 +22,13 @@ setup_ssh_directory() {
         echo "$AUTH_KEYS_STRING" > $ssh_dir_path/authorized_keys
         chmod 700 $ssh_dir_path
         chmod 600 $ssh_dir_path/authorized_keys
+        # sshd logs in as root and reads /root/.ssh even when $HOME points elsewhere.
+        if [ "$ssh_dir_path" != "/root/.ssh" ]; then
+            mkdir -p /root/.ssh
+            echo "$AUTH_KEYS_STRING" > /root/.ssh/authorized_keys
+            chmod 700 /root/.ssh
+            chmod 600 /root/.ssh/authorized_keys
+        fi
     else
         echo "No SSH public key provided. Please set AUTH_KEYS_STRING."
         exit 1
@@ -222,7 +229,7 @@ start_ssh_service() {
 (
     setup_environment_variables
     install_packages
-    install_zrok
+    if [ "${TUNNEL:-zrok}" = zrok ]; then install_zrok; fi
     setup_ssh_directory # run sequentially
     configure_sshd      # run sequentially
     copy_vscode_dir &

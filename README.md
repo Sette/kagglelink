@@ -54,6 +54,19 @@ Create your zrok account, if you haven't already, go [here](https://myzrok.io/bi
 > (its tarball ships `zrok2`, not `zrok`), which broke the install. To try another version, set
 > `ZROK_VERSION=x.y.z` before running `setup.sh`.
 
+## Alternative tunnel: ngrok
+
+If zrok is unavailable, pass an ngrok authtoken with `-n` instead of `-t`:
+
+```bash
+!curl -sS https://raw.githubusercontent.com/sette/kagglelink/refs/heads/main/setup.sh | bash -s -- -k <public_key_string> -n <ngrok_authtoken>
+```
+
+The cell prints `ssh -p <port> root@<host>`; put that host and port in your `~/.ssh/config` and connect
+as usual. No client is needed locally. Authentication is still by public key. Notes: ngrok may ask for a
+verified account (card) and the free plan caps data transfer. Use only one of `-t` and `-n`.
+Keep tokens in Kaggle Secrets, not in the notebook text.
+
 ## Client Setup
 
 After completing the Kaggle setup, you'll receive a token. Follow these steps on your local machine:
