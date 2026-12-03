@@ -80,11 +80,11 @@ echo "⏳ Making scripts executable..."
 chmod +x setup_kaggle_zrok.sh start_zrok.sh start_ngrok.sh
 
 echo "⏳ Setting up SSH with your public keys..."
-./setup_kaggle_zrok.sh "$AUTH_KEYS_STRING"
+./setup_kaggle_zrok.sh "$AUTH_KEYS_STRING" </dev/null
 
 if [ "$TUNNEL" = ngrok ]; then
     echo "⏳ Starting ngrok tunnel with your token..."
-    ./start_ngrok.sh "$NGROK_TOKEN"
+    ./start_ngrok.sh "$NGROK_TOKEN" </dev/null
 else
     echo "⏳ Starting zrok service with your token..."
     ./start_zrok.sh "$ZROK_TOKEN"
