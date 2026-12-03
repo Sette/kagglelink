@@ -18,6 +18,7 @@ usage() {
     echo "Options:"
     echo "  -k, --keys-string     Key string"
     echo "  -t, --token TOKEN     Your zrok token"
+    echo "  -n, --ngrok-token T   Your ngrok authtoken (use instead of -t to tunnel with ngrok)"
     echo "  -h, --help            Display this help message"
     exit 1
 }
@@ -31,6 +32,10 @@ while [[ $# -gt 0 ]]; do
             ;;
         -t|--token)
             ZROK_TOKEN="$2"
+            shift 2
+            ;;
+        -n|--ngrok-token)
+            NGROK_TOKEN="$2"
             shift 2
             ;;
         -h|--help)
@@ -49,10 +54,16 @@ if [ -z "$AUTH_KEYS_STRING" ]; then
     usage
 fi
 
-if [ -z "$ZROK_TOKEN" ]; then
-    echo "Error: zrok token (-t or --token) is required"
+if [ -z "$ZROK_TOKEN" ] && [ -z "$NGROK_TOKEN" ]; then
+    echo "Error: a tunnel token is required: zrok (-t) or ngrok (-n)"
     usage
 fi
+if [ -n "$ZROK_TOKEN" ] && [ -n "$NGROK_TOKEN" ]; then
+    echo "Error: use only one of -t (zrok) and -n (ngrok)"
+    usage
+fi
+if [ -n "$NGROK_TOKEN" ]; then TUNNEL=ngrok; else TUNNEL=zrok; fi
+export TUNNEL
 
 echo "⏳ Cloning repository..."
 if [ -d "$INSTALL_DIR" ]; then
@@ -66,13 +77,18 @@ echo "⏳ Changing to repository directory..."
 cd "$INSTALL_DIR"
 
 echo "⏳ Making scripts executable..."
-chmod +x setup_kaggle_zrok.sh start_zrok.sh
+chmod +x setup_kaggle_zrok.sh start_zrok.sh start_ngrok.sh
 
 echo "⏳ Setting up SSH with your public keys..."
 ./setup_kaggle_zrok.sh "$AUTH_KEYS_STRING"
 
-echo "⏳ Starting zrok service with your token..."
-./start_zrok.sh "$ZROK_TOKEN"
+if [ "$TUNNEL" = ngrok ]; then
+    echo "⏳ Starting ngrok tunnel with your token..."
+    ./start_ngrok.sh "$NGROK_TOKEN"
+else
+    echo "⏳ Starting zrok service with your token..."
+    ./start_zrok.sh "$ZROK_TOKEN"
+fi
 
 echo "✅ Setup complete!"
 echo "✅ You should now be able to connect to your Kaggle instance via SSH."
