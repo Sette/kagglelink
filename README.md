@@ -67,6 +67,19 @@ as usual. No client is needed locally. Authentication is still by public key. No
 verified account (card) and the free plan caps data transfer. Use only one of `-t` and `-n`.
 Keep tokens in Kaggle Secrets, not in the notebook text.
 
+## Troubleshooting: `Permission denied (publickey)`
+
+The setup now checks key login itself and prints what it installed:
+
+- `Authorizing key: <bits> SHA256:...` is the fingerprint of the key passed with `-k`. Compare it with
+  `ssh-keygen -lf ~/.ssh/<your key>.pub`; if they differ, you passed another key.
+- Quote the key as one argument: `-k 'ssh-ed25519 AAAA... comment'`. A key that lost its body is rejected
+  with an error instead of being installed.
+- The sshd settings go in `/etc/ssh/sshd_config.d/00-kagglelink.conf` (sshd keeps the first value of each
+  directive, so appending to the end of `sshd_config` lost to earlier settings). The effective values are
+  printed, and the setup ends with `SSH key login self-test: OK` or fails with diagnostics.
+- The key is written to `/root/.ssh/authorized_keys` (sshd reads root's home) as well as `$HOME/.ssh`.
+
 ## Client Setup
 
 After completing the Kaggle setup, you'll receive a token. Follow these steps on your local machine:

@@ -10,29 +10,38 @@ fi
 AUTH_KEYS_STRING=$1
 
 setup_ssh_directory() {
-    echo "Setting up SSH directory in user's home..."
-    # If running as root, $HOME/.ssh becomes /root/.ssh
-    local ssh_dir_path="$HOME/.ssh"
-
-    if [ -n "$AUTH_KEYS_STRING" ]; then
-        echo "Creating SSH directory at $ssh_dir_path"
-        mkdir -p $ssh_dir_path
-        echo "Setting up authorized_keys with provided public key..."
-        touch $ssh_dir_path/authorized_keys
-        echo "$AUTH_KEYS_STRING" > $ssh_dir_path/authorized_keys
-        chmod 700 $ssh_dir_path
-        chmod 600 $ssh_dir_path/authorized_keys
-        # sshd logs in as root and reads /root/.ssh even when $HOME points elsewhere.
-        if [ "$ssh_dir_path" != "/root/.ssh" ]; then
-            mkdir -p /root/.ssh
-            echo "$AUTH_KEYS_STRING" > /root/.ssh/authorized_keys
-            chmod 700 /root/.ssh
-            chmod 600 /root/.ssh/authorized_keys
-        fi
-    else
+    echo "Setting up SSH directory..."
+    if [ -z "$AUTH_KEYS_STRING" ]; then
         echo "No SSH public key provided. Please set AUTH_KEYS_STRING."
         exit 1
     fi
+
+    # A key that lost its body (unquoted -k with spaces, truncated paste) would be
+    # accepted silently and then every login fails with "Permission denied (publickey)".
+    local tmp_key
+    tmp_key=$(mktemp)
+    printf '%s\n' "$AUTH_KEYS_STRING" >"$tmp_key"
+    if ! ssh-keygen -l -f "$tmp_key" >/dev/null 2>&1; then
+        rm -f "$tmp_key"
+        echo "ERROR: the public key passed with -k is not a valid OpenSSH public key."
+        echo "       Quote it as one argument: -k 'ssh-ed25519 AAAA... comment'"
+        exit 1
+    fi
+    echo "Authorizing key: $(ssh-keygen -l -f "$tmp_key")"
+    rm -f "$tmp_key"
+
+    # sshd logs in as root and reads root's home, which is /root even when $HOME
+    # points elsewhere; also keep a copy in $HOME/.ssh for shells that use it.
+    local dir
+    for dir in /root/.ssh "$HOME/.ssh"; do
+        mkdir -p "$dir"
+        printf '%s\n' "$AUTH_KEYS_STRING" >"$dir/authorized_keys"
+        chmod 700 "$dir"
+        chmod 600 "$dir/authorized_keys"
+        chown -R root:root "$dir" 2>/dev/null || true
+    done
+    # StrictModes rejects keys when the home directory is group/world writable.
+    chmod go-w /root 2>/dev/null || true
 }
 
 copy_vscode_dir() {
@@ -59,22 +68,27 @@ copy_vscode_dir() {
 }
 
 configure_sshd() {
-    mkdir -p /var/run/sshd
+    mkdir -p /var/run/sshd /etc/ssh/sshd_config.d
     echo "Configuring sshd..."
-    cat <<EOF >>/etc/ssh/sshd_config
+    # sshd keeps the FIRST value of each directive. Appending to the end of sshd_config
+    # loses to anything set earlier (e.g. a PermitRootLogin in sshd_config.d), so the
+    # settings go in a drop-in that sorts first and that is included from the top.
+    if ! grep -qE '^[[:space:]]*Include[[:space:]]+/etc/ssh/sshd_config\.d/' /etc/ssh/sshd_config; then
+        sed -i '1i Include /etc/ssh/sshd_config.d/*.conf' /etc/ssh/sshd_config
+    fi
+    cat <<EOF >/etc/ssh/sshd_config.d/00-kagglelink.conf
 Port 22
-Protocol 2
 PermitRootLogin yes
 PasswordAuthentication yes
 PubkeyAuthentication yes
-AuthorizedKeysFile %h/.ssh/authorized_keys
+AuthorizedKeysFile .ssh/authorized_keys
+StrictModes yes
 TCPKeepAlive yes
 X11Forwarding yes
 X11DisplayOffset 10
 IgnoreRhosts yes
 HostbasedAuthentication no
 PrintLastLog yes
-ChallengeResponseAuthentication no
 UsePAM yes
 AcceptEnv LANG LC_*
 AllowTcpForwarding yes
@@ -83,8 +97,19 @@ PermitTunnel yes
 ClientAliveInterval 60
 ClientAliveCountMax 2
 EOF
-    echo "" >>/etc/ssh/sshd_config
-    echo "sshd_config updated. Note: Appended settings. Ensure no conflicting duplicates exist if run multiple times."
+    echo "sshd drop-in written to /etc/ssh/sshd_config.d/00-kagglelink.conf"
+}
+
+# Print the effective sshd values that decide a key login, and fail if they are wrong.
+check_sshd_effective() {
+    local out
+    out=$(/usr/sbin/sshd -T 2>/dev/null | grep -Ei '^(permitrootlogin|pubkeyauthentication|authorizedkeysfile|strictmodes) ' || true)
+    echo "Effective sshd settings:"
+    echo "$out" | sed 's/^/  /'
+    if ! echo "$out" | grep -qi '^permitrootlogin yes' || ! echo "$out" | grep -qi '^pubkeyauthentication yes'; then
+        echo "ERROR: sshd will not accept root key logins; something earlier in the config overrides ours."
+        return 1
+    fi
 }
 
 setup_environment_variables() {
@@ -217,6 +242,7 @@ start_ssh_service() {
         echo "ERROR: sshd_config is invalid, see the message above."
         exit 1
     fi
+    check_sshd_effective || exit 1
     service ssh restart || /usr/sbin/sshd
     sleep 1
     if ! (ss -ltn 2>/dev/null | grep -q ':22 ') && ! pgrep -x sshd >/dev/null; then
@@ -224,6 +250,30 @@ start_ssh_service() {
         exit 1
     fi
     echo "SSH service is running."
+}
+
+# Log in to ourselves with a throwaway key: proves key auth works before the tunnel opens.
+selftest_ssh_login() {
+    command -v ssh >/dev/null || { echo "Warning: no ssh client, skipping the login self-test."; return 0; }
+    local tmp
+    tmp=$(mktemp -d)
+    ssh-keygen -q -t ed25519 -N '' -C kagglelink-selftest -f "$tmp/k"
+    cat "$tmp/k.pub" >>/root/.ssh/authorized_keys
+    local ok=1
+    ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+        -o ConnectTimeout=10 -i "$tmp/k" root@127.0.0.1 true >/dev/null 2>&1 && ok=0
+    grep -v 'kagglelink-selftest' /root/.ssh/authorized_keys >"$tmp/ak" || true
+    cat "$tmp/ak" >/root/.ssh/authorized_keys
+    chmod 600 /root/.ssh/authorized_keys
+    rm -rf "$tmp"
+    if [ "$ok" -ne 0 ]; then
+        echo "ERROR: key login to this instance failed (Permission denied). Diagnostics:"
+        ls -ld /root /root/.ssh /root/.ssh/authorized_keys
+        /usr/sbin/sshd -T | grep -Ei '^(permitrootlogin|pubkeyauthentication|authorizedkeysfile|strictmodes) '
+        tail -n 5 /var/log/auth.log 2>/dev/null || true
+        exit 1
+    fi
+    echo "SSH key login self-test: OK"
 }
 
 (
@@ -236,6 +286,7 @@ start_ssh_service() {
     setup_install_extensions_command
     wait # for create_symlink
     start_ssh_service
+    selftest_ssh_login
 )
 
 echo "Setup script completed. SSH service is running. Use start_zrok.sh to start zrok service."
