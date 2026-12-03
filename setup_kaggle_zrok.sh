@@ -260,8 +260,10 @@ selftest_ssh_login() {
     ssh-keygen -q -t ed25519 -N '' -C kagglelink-selftest -f "$tmp/k"
     cat "$tmp/k.pub" >>/root/.ssh/authorized_keys
     local ok=1
-    ssh -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
-        -o ConnectTimeout=10 -i "$tmp/k" root@127.0.0.1 true >/dev/null 2>&1 && ok=0
+    # -n and </dev/null: setup.sh usually arrives through `curl | bash -s`, so its own
+    # text is on stdin and a child that reads stdin would swallow the rest of it.
+    ssh -n -o BatchMode=yes -o StrictHostKeyChecking=no -o UserKnownHostsFile=/dev/null \
+        -o ConnectTimeout=10 -i "$tmp/k" root@127.0.0.1 true </dev/null >/dev/null 2>&1 && ok=0
     grep -v 'kagglelink-selftest' /root/.ssh/authorized_keys >"$tmp/ak" || true
     cat "$tmp/ak" >/root/.ssh/authorized_keys
     chmod 600 /root/.ssh/authorized_keys
